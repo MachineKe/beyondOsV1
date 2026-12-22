@@ -3,6 +3,8 @@ import Taskbar from './Taskbar';
 import './WindowManager.css';
 import AppContent from './Desktop';
 import AppDrawer from './AppDrawer';
+import { kernelProcessManager } from '../Kernel/ProcessManager';
+
 function WindowManager() {
   const [windows, setWindows] = useState([]);
   const [nextWindowId, setNextWindowId] = useState(1);
@@ -14,8 +16,24 @@ function WindowManager() {
 
   const openWindow = (title, url, img) => {
     setShowDrawer(false);
+    const winId = nextWindowId;
+    const processId = `proc-app-${winId}-${Date.now()}`;
+
+    // Register process with Kernel Process Manager
+    try {
+      kernelProcessManager.spawn({
+        appId: `app-${winId}`,
+        displayName: title,
+        version: '2.0.0',
+        executionMode: 'sandboxed-iframe',
+      }, { processId, url });
+    } catch (err) {
+      console.warn('[BeyondOS Kernel] Failed to register process:', err);
+    }
+
     const newWindow = {
-      id: nextWindowId,
+      id: winId,
+      processId,
       title: title,
       img: img,
       url: url,
@@ -31,6 +49,14 @@ function WindowManager() {
   };
 
   const closeWindow = (id) => {
+    const target = windows.find(w => w.id === id);
+    if (target?.processId) {
+      try {
+        kernelProcessManager.kill(target.processId);
+      } catch (err) {
+        console.warn('[BeyondOS Kernel] Error killing process:', err);
+      }
+    }
     setWindows(windows.filter(window => window.id !== id));
   };
 
@@ -145,9 +171,7 @@ const [showDrawer, setShowDrawer] = useState(false);
             <span>{window.title}</span>
             <div className="window-actions">
               <button onClick={() => minimizeWindow(window.id)}>−</button>
-              <button
-                // onClick={() => maximizeWindow(window.id)}
-              >□</button>
+              <button onClick={() => maximizeWindow(window.id)}>□</button>
               <button onClick={() => closeWindow(window.id)}>✕</button>
             </div>
           </div>
