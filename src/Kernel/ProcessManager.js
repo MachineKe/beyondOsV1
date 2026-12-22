@@ -1,6 +1,7 @@
 import { ProcessState, createProcessDescriptor, ExecutionMode } from '../Contracts/AppContract.js';
 import { globalSessionSecurityManager } from './SessionSecurityManager.js';
 import { PrintSpoolerService } from './PrintSpoolerService.js';
+import { KioskPolicyService } from './KioskPolicyService.js';
 
 export class ProcessManager {
   constructor() {
@@ -8,10 +9,17 @@ export class ProcessManager {
     this.nextPid = 1001;
     this.eventListeners = new Map();
     this.printSpooler = new PrintSpoolerService();
+    this.kioskPolicy = new KioskPolicyService();
   }
 
   spawnProcess(manifest, windowId) {
+    if (this.kioskPolicy.isKioskModeEnabled() && !this.kioskPolicy.isAppAllowed(manifest.appId)) {
+      this.emitEvent('process:blocked', { appId: manifest.appId, reason: 'kiosk_policy_violation' });
+      throw new Error(`Process spawn blocked: ${manifest.appId} is not permitted under active Kiosk Policy.`);
+    }
+
     const pid = this.nextPid++;
+
     const descriptor = createProcessDescriptor({
       pid,
       appId: manifest.appId,
@@ -146,6 +154,32 @@ export class ProcessManager {
   getPrinters() {
     return this.printSpooler.getPrinters();
   }
+
+  // Enterprise Kiosk Policy
+  enableKioskMode(config) {
+    return this.kioskPolicy.enableKioskMode(config);
+  }
+
+  disableKioskMode(pin) {
+    return this.kioskPolicy.disableKioskMode(pin);
+  }
+
+  isKioskModeEnabled() {
+    return this.kioskPolicy.isKioskModeEnabled();
+  }
+
+  isAppAllowedInKiosk(appId) {
+    return this.kioskPolicy.isAppAllowed(appId);
+  }
+
+  getKioskConfig() {
+    return this.kioskPolicy.getConfig();
+  }
+
+  onKioskStateChange(callback) {
+    return this.kioskPolicy.onKioskStateChange(callback);
+  }
 }
+
 
 export const globalProcessManager = new ProcessManager();
