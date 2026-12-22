@@ -1,4 +1,5 @@
-import { ProcessState, createProcessDescriptor, ExecutionMode } from '../Contracts/AppContract';
+import { ProcessState, createProcessDescriptor, ExecutionMode } from '../Contracts/AppContract.js';
+import { globalSessionSecurityManager } from './SessionSecurityManager.js';
 
 export class ProcessManager {
   constructor() {
@@ -94,6 +95,29 @@ export class ProcessManager {
       payload,
       timestamp: Date.now(),
     });
+  }
+
+  // Workstation Lock & Security Gate
+  lockSession(reason = 'user_action') {
+    const res = globalSessionSecurityManager.lockSession(reason);
+    this.emitEvent('session:locked', { reason, timestamp: Date.now() });
+    return res;
+  }
+
+  unlockSession(pin) {
+    const result = globalSessionSecurityManager.unlockSession(pin);
+    if (result.success) {
+      this.emitEvent('session:unlocked', { timestamp: Date.now() });
+    }
+    return result;
+  }
+
+  isSessionLocked() {
+    return globalSessionSecurityManager.isSessionLocked();
+  }
+
+  onSessionLockChange(callback) {
+    return globalSessionSecurityManager.onSessionLockChange(callback);
   }
 }
 
