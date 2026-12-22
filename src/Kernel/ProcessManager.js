@@ -42,6 +42,26 @@ export class ProcessManager {
     return Array.from(this.processes.values());
   }
 
+  getSystemTelemetry() {
+    const procs = Array.from(this.processes.values());
+    const totalMemoryMb = procs.reduce((acc, p) => acc + (p.memoryMb || 36), 0);
+    const cpuUtilization = Math.min(100, Math.max(5, Math.round(procs.length * 3.1 + 8)));
+
+    return {
+      activeProcessesCount: procs.length,
+      totalAllocatedMemoryMb: totalMemoryMb,
+      cpuUtilizationPercent: cpuUtilization,
+      processes: procs.map((p) => ({
+        pid: String(p.pid),
+        appId: p.appId,
+        windowId: p.windowId,
+        memoryMb: p.memoryMb || 36,
+        cpuPercent: p.cpuPercent || 1.4,
+        uptimeSeconds: Math.floor((Date.now() - (p.createdAt || Date.now())) / 1000),
+      })),
+    };
+  }
+
   // Inter-App Event Bus
   onEvent(eventType, handler) {
     if (!this.eventListeners.has(eventType)) {
