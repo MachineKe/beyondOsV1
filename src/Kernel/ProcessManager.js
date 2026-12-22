@@ -1,0 +1,80 @@
+import { ProcessState, createProcessDescriptor, ExecutionMode } from '../Contracts/AppContract';
+
+export class ProcessManager {
+  constructor() {
+    this.processes = new Map();
+    this.nextPid = 1001;
+    this.eventListeners = new Map();
+  }
+
+  spawnProcess(manifest, windowId) {
+    const pid = this.nextPid++;
+    const descriptor = createProcessDescriptor({
+      pid,
+      appId: manifest.appId,
+      windowId,
+      executionMode: manifest.executionMode || ExecutionMode.IN_PROCESS,
+    });
+
+    this.processes.set(pid, descriptor);
+    this.emitEvent('process:spawned', descriptor);
+    return descriptor;
+  }
+
+  terminateProcess(pid) {
+    const proc = this.processes.get(pid);
+    if (!proc) return false;
+
+    proc.state = ProcessState.TERMINATED;
+    this.processes.delete(pid);
+    this.emitEvent('process:terminated', { pid, appId: proc.appId });
+    return true;
+  }
+
+  getProcessByWindowId(windowId) {
+    for (const proc of this.processes.values()) {
+      if (proc.windowId === windowId) return proc;
+    }
+    return null;
+  }
+
+  listRunningProcesses() {
+    return Array.from(this.processes.values());
+  }
+
+  // Inter-App Event Bus
+  onEvent(eventType, handler) {
+    if (!this.eventListeners.has(eventType)) {
+      this.eventListeners.set(eventType, new Set());
+    }
+    this.eventListeners.get(eventType).add(handler);
+    return () => {
+      this.eventListeners.get(eventType)?.delete(handler);
+    };
+  }
+
+  emitEvent(eventType, payload) {
+    const listeners = this.eventListeners.get(eventType);
+    if (listeners) {
+      listeners.forEach((handler) => {
+        try {
+          handler(payload);
+        } catch (err) {
+          console.error(`[ProcessManager] Error in listener for ${eventType}:`, err);
+        }
+      });
+    }
+  }
+
+  broadcastInterAppMessage(sourceAppId, targetAppId, messageType, payload) {
+    this.emitEvent('app:message', {
+      sourceAppId,
+      targetAppId,
+      messageType,
+      payload,
+      timestamp: Date.now(),
+    });
+  }
+}
+
+export const globalProcessManager = new ProcessManager();
