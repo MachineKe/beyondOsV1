@@ -1,11 +1,13 @@
 import { ProcessState, createProcessDescriptor, ExecutionMode } from '../Contracts/AppContract.js';
 import { globalSessionSecurityManager } from './SessionSecurityManager.js';
+import { PrintSpoolerService } from './PrintSpoolerService.js';
 
 export class ProcessManager {
   constructor() {
     this.processes = new Map();
     this.nextPid = 1001;
     this.eventListeners = new Map();
+    this.printSpooler = new PrintSpoolerService();
   }
 
   spawnProcess(manifest, windowId) {
@@ -118,6 +120,31 @@ export class ProcessManager {
 
   onSessionLockChange(callback) {
     return globalSessionSecurityManager.onSessionLockChange(callback);
+  }
+
+  // Print Spooler Subsystem
+  getPrintQueue(filter = 'all') {
+    return this.printSpooler.getJobs(filter);
+  }
+
+  enqueuePrintJob(options) {
+    return this.printSpooler.enqueueJob(options);
+  }
+
+  retryPrintJob(jobId) {
+    return this.printSpooler.retryJob(jobId);
+  }
+
+  cancelPrintJob(jobId) {
+    return this.printSpooler.cancelJob(jobId);
+  }
+
+  clearCompletedPrintJobs() {
+    return this.printSpooler.clearCompleted();
+  }
+
+  getPrinters() {
+    return this.printSpooler.getPrinters();
   }
 }
 
