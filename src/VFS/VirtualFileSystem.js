@@ -8,7 +8,7 @@
  * (c) SOI Technology Solutions. 100% Clean-Room Implementation. Zero AGPL-3.0.
  */
 
-class MemoryVfsDriver {
+export class MemoryVfsDriver {
   constructor(storagePrefix = 'beyond_os_vfs_') {
     this.storagePrefix = storagePrefix;
     this.nodes = new Map();
@@ -90,7 +90,7 @@ class MemoryVfsDriver {
 
     const name = norm.substring(norm.lastIndexOf('/') + 1);
     const serialized = typeof content === 'string' ? content : JSON.stringify(content);
-    const size = new Blob([serialized]).size;
+    const size = typeof Blob !== 'undefined' ? new Blob([serialized]).size : serialized.length;
 
     const node = {
       path: norm,
@@ -164,15 +164,106 @@ class MemoryVfsDriver {
     this.saveToStorage();
     return toDelete.length;
   }
+
+  async renameNode(path, newName) {
+    const norm = this.normalizePath(path);
+    const node = this.nodes.get(norm);
+    if (!node) throw new Error(`[VFS] Node not found: ${path}`);
+
+    const lastSlash = norm.lastIndexOf('/');
+    const parentPath = lastSlash > 0 ? norm.substring(0, lastSlash) : '';
+    const newPath = parentPath ? `${parentPath}/${newName}` : `/${newName}`;
+
+    this.nodes.delete(norm);
+    node.path = newPath;
+    node.name = newName;
+    node.updatedAt = Date.now();
+    this.nodes.set(newPath, node);
+
+    // If directory, rename children
+    if (node.isDirectory) {
+      const oldPrefix = norm + '/';
+      const newPrefix = newPath + '/';
+      for (const [childPath, childNode] of Array.from(this.nodes.entries())) {
+        if (childPath.startsWith(oldPrefix)) {
+          this.nodes.delete(childPath);
+          const updatedChildPath = newPrefix + childPath.slice(oldPrefix.length);
+          childNode.path = updatedChildPath;
+          this.nodes.set(updatedChildPath, childNode);
+        }
+      }
+    }
+
+    this.saveToStorage();
+    return node;
+  }
+}
+
+/**
+ * CloudVfsBridge connects the local virtual file system to the Zenora GraphQL VFS API.
+ */
+export class CloudVfsBridge {
+  constructor(options = {}) {
+    this.graphqlClient = options.graphqlClient || null;
+    this.tenantId = options.tenantId || null;
+    this.userId = options.userId || null;
+    this.localCache = new MemoryVfsDriver('beyond_os_cloud_vfs_cache_');
+  }
+
+  setClient(client, tenantId, userId) {
+    this.graphqlClient = client;
+    this.tenantId = tenantId;
+    this.userId = userId;
+  }
+
+  getTenantHome() {
+    return `/home/${this.tenantId || 'default'}/${this.userId || 'root'}`;
+  }
+
+  async listRemoteNodes(parentId = null) {
+    if (!this.graphqlClient) {
+      return this.localCache.listDirectory(this.getTenantHome());
+    }
+
+    try {
+      const result = await this.graphqlClient.query({
+        query: `query GetDesktopVfsNodes($parentId: Int) {
+          desktopVfsNodes(parentId: $parentId) {
+            id
+            parentId
+            name
+            path
+            isFolder
+            extension
+            mimeType
+            sizeBytes
+            storageKey
+            updatedAt
+          }
+        }`,
+        variables: { parentId },
+        fetchPolicy: 'network-only',
+      });
+      return result?.data?.desktopVfsNodes || [];
+    } catch (err) {
+      console.warn('[CloudVfsBridge] Remote directory list failed, falling back to local cache:', err);
+      return this.localCache.listDirectory(this.getTenantHome());
+    }
+  }
 }
 
 export class VirtualFileSystem {
   constructor(driver = new MemoryVfsDriver()) {
     this.driver = driver;
+    this.cloudBridge = new CloudVfsBridge();
   }
 
   getTenantHome(tenantId = 'default', userId = 'root') {
     return `/home/${tenantId}/${userId}`;
+  }
+
+  setDriver(driver) {
+    this.driver = driver;
   }
 
   async readFile(path) {
@@ -197,6 +288,13 @@ export class VirtualFileSystem {
 
   async deleteNode(path) {
     return this.driver.deleteNode(path);
+  }
+
+  async renameNode(path, newName) {
+    if (this.driver.renameNode) {
+      return this.driver.renameNode(path, newName);
+    }
+    throw new Error('[VFS] renameNode is not implemented on the active driver');
   }
 }
 
